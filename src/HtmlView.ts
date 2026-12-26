@@ -1,4 +1,6 @@
 import { WorkspaceLeaf, FileView, TFile, TAbstractFile, sanitizeHTMLToDom, setIcon, Notice } from "obsidian";
+import type { App, Menu, Modifier } from "obsidian";
+import type { HtmlViewMainElement, HtmlViewIframe } from './HtmlViewElements';
 import { HtmlPluginSettings, isMacPlatform, isIosPlatform, DEFAULT_SETTINGS } from './HtmlPluginSettings';
 import { HtmlPluginOpMode } from './HtmlPluginOpMode';
 
@@ -15,8 +17,7 @@ export const MHTML_FILE_EXTENSIONS = ["mht", "mhtml"];
 
 
 export class HtmlView extends FileView {
-	settings: HtmlPluginSettings;
-	mainView!: HTMLElement;
+	mainView!: HtmlViewMainElement;
 	private watcher: ExternalChangeWatcher | null = null;
 	private watcherRegistered: boolean = false;
 	private pendingScrollY: number = 0;
@@ -66,7 +67,7 @@ export class HtmlView extends FileView {
 			NP.enableBoundaryChecking(false); // default param is true
 			
 			let parser = new DOMParser();
-			this.mainView = this.contentEl.createDiv();
+			this.mainView = this.contentEl.createDiv() as HtmlViewMainElement;
 			if( this.app.isMobile ) // mobile devices need different style (issue #37)
 				this.mainView.setAttribute( "style", "display: flex; flex-direction: column; height: 100dvh !important; padding: 0; overflow: hidden !important;" );
 			else
@@ -75,8 +76,8 @@ export class HtmlView extends FileView {
 			let mainViewEl = parser.parseFromString( MAINVIEW_HTML, 'text/html' );
 			this.mainView.appendChild( mainViewEl.body.childNodes[0] ); // append document-search-container
 			this.mainView.appendChild( mainViewEl.body.childNodes[1] ); // append iframe
-			const searchBar = this.mainView.querySelector( "#ohpSearchBar" );
-			const iframe = this.mainView.querySelector( "#ohpIframe" );
+			const searchBar = this.mainView.querySelector( "#ohpSearchBar" ) as HTMLElement;
+			const iframe = this.mainView.querySelector( "#ohpIframe" ) as HtmlViewIframe;
 			const baseHref = getHtmlBaseHref( this.app, file );
 			
 			let dom = null, applyAnchorFix = true;
@@ -141,27 +142,27 @@ export class HtmlView extends FileView {
 			iframe.onload = async function() {
 				if( applyAnchorFix ) {
 					// fix some behaviors for consistency with Shadow DOM and Obsidian
-					applyUserInteractivePatches( iframe.contentDocument );
-					await modifyAnchorTarget( iframe.contentDocument );
-					iframe.contentWindow.addEventListener( 'click', sdFixAnchorClickHandler );
+					applyUserInteractivePatches( iframe.contentDocument! );
+					await modifyAnchorTarget( iframe.contentDocument! );
+					iframe.contentWindow!.addEventListener( 'click', sdFixAnchorClickHandler );
 				}
 
-				await restoreStateBySettings( iframe.contentWindow.document, iframe.mainView.settings );
+				await restoreStateBySettings( iframe.contentWindow!.document, iframe.mainView.settings );
 				buildUserInteractiveFacilities( iframe.mainView );
 
 				if( iframe.mainView.formStateEligible )
 					await setupFormStatePersistence( iframe.mainView );
 
 				if( iframe.mainView.pendingScrollY > 0 )
-					iframe.contentWindow.scrollTo( 0, iframe.mainView.pendingScrollY );
+					iframe.contentWindow!.scrollTo( 0, iframe.mainView.pendingScrollY );
 
 				// bubble iframe's 'keydown' event to parent (issue #16)
-				iframe.contentWindow.addEventListener( 'keydown', (evt) => {
-					iframe.dispatchEvent( new evt.constructor(evt.type, evt) );
+				iframe.contentWindow!.addEventListener( 'keydown', (evt) => {
+					iframe.dispatchEvent( new (evt.constructor as typeof KeyboardEvent)(evt.type, evt) );
 				}, false );
 
 				// Workaround: install a fake instanceOf() for Obsidian's app.js to avoid TypeError exception  (issue #33)
-				iframe.contentWindow.document.body.instanceOf = (typeObject) => { return false; };
+				(iframe.contentWindow!.document.body as { instanceOf: unknown }).instanceOf = (typeObject: unknown) => { return false; };
 
 				// some extra methods for Mobile devices (issue #37)
 				if( iframe.mainView.app.isMobile )
@@ -337,16 +338,21 @@ export async function showError(e: Error | any): Promise<void> {
 }
 
 // while clicking, fix internal links(in-page anchor) replaced by Shadow Root and IFrame at runtime
-function sdFixAnchorClickHandler( evt ) {
+function sdFixAnchorClickHandler( evt: MouseEvent ) {
 	
-	const aElm = evt.composedPath().find( elm => elm.nodeName === 'A' );
+	const aElm = evt.composedPath().find( elm => (elm as Node).nodeName === 'A' ) as HTMLAnchorElement | undefined;
 	const regex = /href\s*=\s*['"]\s*#/igm; // Regex for checking <a href="#xxx">
 	
 	// ignore non-internal link
 	if( !aElm || !aElm.href || !regex.test(aElm.outerHTML) )
 		return;
 	
-	const rootNode = aElm.getRootNode();
+	// a Document has location, a ShadowRoot does not
+	const rootNode = aElm.getRootNode() as Node & {
+		location?: Location;
+		scrollTop?: number;
+		getElementById( id: string ): HTMLElement | null;
+	};
 	if( !aElm.hash || aElm.hash.length <= 1 ) {
 		// aElm.hash may be empty when hash == "#"
 		if( rootNode.location )
@@ -370,7 +376,7 @@ function sdFixAnchorClickHandler( evt ) {
 }
 
 // for High Restricted Mode HtmlPluginOpMode.HighRestricted DOMPurify
-function ohpAfterSanitizeAttributes( node ) {
+function ohpAfterSanitizeAttributes( node: Element ) {
 	if( !node.nodeName )
 		return;
 		
@@ -509,12 +515,12 @@ function applyUserInteractivePatches( doc: HTMLDocument ) {
 }
 
 async function removeScriptTagsAndExtScripts( doc: HTMLDocument ): Promise<void> {
-	let allNodes = doc.querySelectorAll( 'script' );
+	let allNodes: NodeListOf<HTMLElement & { rel?: string, as?: string }> = doc.querySelectorAll( 'script' );
 	for( var node of allNodes ) {
 		// keep the inert JSON form state block (it is not executable)
 		if( node.id === OHP_STATE_ID && node.getAttribute('type') === 'application/json' )
 			continue;
-		node.parentNode.removeChild( node );
+		node.parentNode!.removeChild( node );
 	}
 	
 	// DOMParser and the iframe parse <noscript> content differently, so the sanitizer can't
@@ -528,9 +534,9 @@ async function removeScriptTagsAndExtScripts( doc: HTMLDocument ): Promise<void>
 			continue;
 		
 		if( node.rel.contains('script') )
-			node.parentNode.removeChild( node );
+			node.parentNode!.removeChild( node );
 		else if( node.rel.contains('preload') && node.as && node.as.contains('script') )
-			node.parentNode.removeChild( node );
+			node.parentNode!.removeChild( node );
 	}
 }
 
@@ -574,7 +580,7 @@ async function modifyAnchorTarget( doc: HTMLDocument ): Promise<void> {
 			aElm.addEventListener( 'click', (evt: KeyboardEvent | MouseEvent) => {
 				if( evt.ctrlKey ) {
 					evt.preventDefault();
-					app.workspace.openLinkText( aElm.getAttribute('href'), '', true );
+					app.workspace.openLinkText( aElm.getAttribute('href')!, '', true );
 				}
 			});
 		}
@@ -583,8 +589,8 @@ async function modifyAnchorTarget( doc: HTMLDocument ): Promise<void> {
 
 async function restoreStateBySettings( doc: HTMLDocument, settings: HtmlPluginSettings ): Promise<void> {
 	// all[0] ==> <html>
-	doc.all[0].style.transformOrigin = "left top"; // CSS transform-origin
-	doc.all[0].style.transform = `scale(${settings.zoomValue})`;
+	(doc.all[0] as HTMLElement).style.transformOrigin = "left top"; // CSS transform-origin
+	(doc.all[0] as HTMLElement).style.transform = `scale(${settings.zoomValue})`;
 	
 	if( settings.bgColorEnabled ) {
 		doc.body.setAttribute( "bgColor", settings.bgColor );
@@ -896,20 +902,20 @@ function checkHotkeyModifier( modifiers: Modifier[], evt: KeyboardEvent | MouseE
 	return true;
 }
 
-async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<void> {
+async function buildUserInteractiveFacilities( mainView: HtmlViewMainElement ): Promise<void> {
 	const searchBar: HTMLElement = mainView.searchBar;
-	const iframe: HTMLElement = mainView.iframe;
+	const iframe: HtmlViewIframe = mainView.iframe;
 	const settings: HtmlPluginSettings = mainView.settings;
 	
 	let isSearchBarVisible: boolean = false, hltAllNodes: boolean = false;
 	let curText: string;
 	let curIndex: number = -1;
 	
-	const allMatched = []; // array of array of mark element(s)
-	const tmpMatched = []; // array of temp. mark elements for combining later
-	const mark = new Mark( iframe.contentWindow.document.body );
-	const addMatched = (node) => {
-		if( isUnselectableElement(node.parentElement) )
+	const allMatched: HTMLElement[][] = []; // array of array of mark element(s)
+	const tmpMatched: HTMLElement[][] = []; // array of temp. mark elements for combining later
+	const mark = new Mark( iframe.contentWindow!.document.body );
+	const addMatched = (node: HTMLElement) => {
+		if( isUnselectableElement(node.parentElement!) )
 			return;
 		
 		if( node.textContent && node.textContent.length != curText.length ) {
@@ -921,14 +927,14 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 			// check existed tmpMatched array
 			let tmpText = "";
 			for( let idx = 0; idx < tmpMatched.length; ++idx ) {
-				tmpText += tmpMatched[idx].textContent;
+				tmpText += (tmpMatched[idx] as HTMLElement[] & { textContent?: string }).textContent;
 				let tmpText2 = tmpText + node.textContent;
 				if( tmpText2.length === curText.length ) {
 					if( tmpText2.toLowerCase() === curText ) {
 						// found all matched elements, then put them to allMatched
-						let tmpMA = [];
+						let tmpMA: HTMLElement[] = [];
 						for( let i = 0; i <= idx; ++i )
-							tmpMA.push( tmpMatched[i] );
+							tmpMA.push( tmpMatched[i] as unknown as HTMLElement ); // really an array
 							
 						tmpMA.push( node );
 						allMatched.push( tmpMA );
@@ -959,7 +965,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		"each" : addMatched
 	};
 	
-	const clearObsMark = (array) => {
+	const clearObsMark = (array: HTMLElement[]) => {
 		if( !array || array.length <= 0 ) 
 			return;
 		
@@ -969,7 +975,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 				// elm.classList.toggle( HIGHLIGHT_CLASS_NAME );
 		}
 	};
-	const setObsMark = (array) => {
+	const setObsMark = (array: HTMLElement[]) => {
 		if( !array || array.length <= 0 ) 
 			return;
 			
@@ -978,7 +984,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 				elm.classList.add( HIGHLIGHT_CLASS_NAME );
 		}
 	};
-	const clearAllMarks = (includeTags) => {
+	const clearAllMarks = (includeTags: boolean) => {
 		if( includeTags ) {
 			mark.unmark( obsOpt );
 			mark.unmark( tmpOpt );
@@ -990,7 +996,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		}
 		hltAllNodes = false;
 	};
-	const setAllMarks = (includeObs) => {
+	const setAllMarks = (includeObs: boolean) => {
 		if( allMatched.length <= 0 ) {
 			if( includeObs )
 				mark.mark( curText, obsOpt );
@@ -1005,7 +1011,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		if( allMatched.length > 0 )
 			hltAllNodes = true;
 	};
-	const toggleInputError = (showError) => {
+	const toggleInputError = (showError: boolean) => {
 		if( showError ) {
 			clearAllMarks( true );
 			if( !input.classList.contains( "mod-no-match" ) )
@@ -1057,7 +1063,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 	};
 	
 	// mark all searching text with tmpOpt/obsOpt
-	const findAll = (text, markAll, selObj) => {
+	const findAll = (text: string, markAll: boolean, selObj?: Selection | null) => {
 		clearAllMarks( true );
 		
 		allMatched.length = 0; // clear array to empty
@@ -1076,7 +1082,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 				curIndex = allMatched.length - 1;
 			else if( selObj && selObj.anchorNode ) {
 				// select nearest element as curIndex
-				const sibNode = selObj.anchorNode.nextElementSibling || selObj.anchorNode.parentElement;
+				const sibNode = (selObj.anchorNode as Element | CharacterData).nextElementSibling || selObj.anchorNode.parentElement;
 				if( sibNode && sibNode.nodeName === 'SPAN' && sibNode.classList.contains('ohp-temp-search-class') ) {
 					for( let idx = 0; idx < allMatched.length; ++idx ) {
 						for( let node of allMatched[idx] ) {
@@ -1110,8 +1116,8 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		curText = newText;
 	};
 	
-	const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
-	iframe.contentWindow.focus();
+	const iframeDoc = iframe.contentDocument || iframe.contentWindow!.document;
+	iframe.contentWindow!.focus();
 	
 	// add MenuItem polyfill methods
 	mainView.openSearch = () => {
@@ -1120,7 +1126,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		input.focus();
 		
 		let newText = curText;
-		const selObj = iframe.contentWindow.getSelection();
+		const selObj = iframe.contentWindow!.getSelection();
 		if( selObj ) // get selected text for newText
 			newText = selObj.toString().trim().toLowerCase();
 		
@@ -1149,21 +1155,21 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 	};
 	mainView.ZoomIn = () => {
 		settings.zoomValue = NP.plus( settings.zoomValue, 0.1 );
-		iframeDoc.all[0].style.transform = `scale(${settings.zoomValue})`;
-		iframe.contentWindow.focus();
+		(iframeDoc.all[0] as HTMLElement).style.transform = `scale(${settings.zoomValue})`;
+		iframe.contentWindow!.focus();
 	};
 	mainView.ZoomOut = () => {
 		let scaleValue = NP.minus( settings.zoomValue, 0.1 );
 		if( scaleValue <= 0.1 )
 			scaleValue = 0.1;
 		settings.zoomValue = scaleValue;
-		iframeDoc.all[0].style.transform = `scale(${settings.zoomValue})`;
-		iframe.contentWindow.focus();
+		(iframeDoc.all[0] as HTMLElement).style.transform = `scale(${settings.zoomValue})`;
+		iframe.contentWindow!.focus();
 	};
 	mainView.ResetZoom = () => {
 		settings.zoomValue = 1.0;
-		iframeDoc.all[0].style.transform = `scale(${settings.zoomValue})`;
-		iframe.contentWindow.focus();
+		(iframeDoc.all[0] as HTMLElement).style.transform = `scale(${settings.zoomValue})`;
+		iframe.contentWindow!.focus();
 	};
 	
 	// build hotkeys from Obsidian's global hotkeys settings
@@ -1173,7 +1179,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 	const hksResetZoom = mapNativeHotkeys( mainView.app, 'window:reset-zoom' );
 	
 	// add event handlers
-	const input = searchBar.querySelector( '#ohpSearchInput' );
+	const input = searchBar.querySelector( '#ohpSearchInput' ) as HTMLInputElement;
 	input.addEventListener( 'keyup', (evt) => {
 		if( (evt.altKey && evt.keyCode === 13) ) { // handle "select all" command when press Alt+Enter
 			sall.click();
@@ -1182,19 +1188,19 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 			next.click();
 		}
 	} );
-	const next = searchBar.querySelector( '#ohpSearchNext' );
+	const next = searchBar.querySelector( '#ohpSearchNext' ) as HTMLElement;
 	next.addEventListener( 'click', (evt) => {
 		checkAndUpdateMatches();
 		findNext();
 	} );
 	setIcon( next, 'lucide-arrow-down' );
-	const prev = searchBar.querySelector( '#ohpSearchPrev' );
+	const prev = searchBar.querySelector( '#ohpSearchPrev' ) as HTMLElement;
 	prev.addEventListener( 'click', (evt) => {
 		checkAndUpdateMatches();
 		findPrev();
 	} );
 	setIcon( prev, 'lucide-arrow-up' );
-	const sall = searchBar.querySelector( '#ohpSearchSelectAll' );
+	const sall = searchBar.querySelector( '#ohpSearchSelectAll' ) as HTMLElement;
 	sall.addEventListener( 'click', (evt) => {
 		checkAndUpdateMatches();
 		if( !curText ) {
@@ -1204,7 +1210,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		}
 	} );
 	setIcon( sall, 'lucide-text-select' );
-	const exit = searchBar.querySelector( '#ohpSearchExit' );
+	const exit = searchBar.querySelector( '#ohpSearchExit' ) as HTMLElement;
 	exit.addEventListener( 'click', (evt) => {
 		// clear highlight marks, but keep curText and tmp class
 		let preAllNodes = hltAllNodes;
@@ -1213,7 +1219,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		
 		searchBar.style.display = 'none'; // hide Search bar
 		isSearchBarVisible = false;
-		iframe.contentWindow.focus();
+		iframe.contentWindow!.focus();
 	} );
 	setIcon( exit, 'lucide-x' );
 	searchBar.addEventListener( 'keydown', (evt) => {
@@ -1233,7 +1239,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		}
 	} );
 	
-	iframe.contentWindow.addEventListener( 'keydown', (evt) => {
+	iframe.contentWindow!.addEventListener( 'keydown', (evt) => {
 		if( evt.shiftKey && evt.keyCode === 114 ) {
 			// search previous Shift+F3
 			if( isSearchBarVisible )
@@ -1316,19 +1322,19 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 	});
 	
 	// insert HIGHLIGHT_STYLE into HTMLDocument
-	let hlt_style = iframe.contentDocument.createElement( 'style' );
+	let hlt_style = iframe.contentDocument!.createElement( 'style' );
 	hlt_style.textContent = HIGHLIGHT_STYLE;
-	if( iframe.contentDocument.body.children.length > 0 )
-		iframe.contentDocument.body.insertBefore( hlt_style, iframe.contentDocument.body.children[0] );
+	if( iframe.contentDocument!.body.children.length > 0 )
+		iframe.contentDocument!.body.insertBefore( hlt_style, iframe.contentDocument!.body.children[0] );
 	else
-		iframe.contentDocument.body.appendChild( hlt_style );
+		iframe.contentDocument!.body.appendChild( hlt_style );
 
 
 	if( !settings.zoomByWheelAndGesture )
 		return;
 		
 	// settings.zoomByWheelAndGesture is enabled
-	iframe.contentWindow.addEventListener( 'wheel', (evt) => {
+	iframe.contentWindow!.addEventListener( 'wheel', (evt) => {
 		if( !evt.ctrlKey )
 			return;
 		
@@ -1342,12 +1348,12 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 			mainView.ZoomOut();
 		
 		if( py > cy ) {
-			iframe.contentWindow.scroll( { top: NP.minus(NP.times(origPy, settings.zoomValue), cy), behavior: "auto",} );
+			iframe.contentWindow!.scroll( { top: NP.minus(NP.times(origPy, settings.zoomValue), cy), behavior: "auto",} );
 		}
 	}, { passive: false });
 	
 	// cal. distance between two touch points
-	const getTouchDistance = (touches) => {
+	const getTouchDistance = (touches: TouchList) => {
 		const touch1 = touches[0];
 		const touch2 = touches[1];
 		const dx = NP.minus(touch1.clientX, touch2.clientX);
@@ -1358,7 +1364,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 	// let pointX: number = 0, pointY: number = 0, mouseX: number, mouseY: number;
 	let pinchStartDistance: number = 0, pinchPageY: number = 0, pinchClientY = 0;
 	let touchMoving: number = 0;
-	iframe.contentWindow.addEventListener( 'touchstart', (evt) => {
+	iframe.contentWindow!.addEventListener( 'touchstart', (evt) => {
 		// only handle two finger gesture
 		if( evt.touches.length === 2 ) {
 			evt.preventDefault(); // prevent touchstart event
@@ -1369,7 +1375,7 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 		}
 	}, { passive: false });
 	
-	iframe.contentWindow.addEventListener( 'touchmove', (evt) => {
+	iframe.contentWindow!.addEventListener( 'touchmove', (evt) => {
 		if( evt.touches.length !== 2 ) // TouchEvent
 			return;
 			
@@ -1393,14 +1399,14 @@ async function buildUserInteractiveFacilities( mainView: HTMLElement ): Promise<
 
 		if( py > cy ) {
 			pinchPageY = NP.times( origPy, settings.zoomValue );
-			iframe.contentWindow.scroll( { top: NP.minus( pinchPageY, cy ), behavior: "auto", } );
+			iframe.contentWindow!.scroll( { top: NP.minus( pinchPageY, cy ), behavior: "auto", } );
 		}
 		
 		touchMoving = 0;
 	}, { passive: false });
 }
 
-function applyMobileMethods( iframe: HTMLElement )
+function applyMobileMethods( iframe: HtmlViewIframe )
 {
 	if( !iframe )
 		return;
@@ -1512,7 +1518,7 @@ const textModeConfig = {
 	FORBID_ATTR: [ 'accept', 'action', 'autopictureinpicture', 'autoplay', 'background', 'capture', 'controls', 'controlslist', 'crossorigin', 'decoding', 'default', 'download', 'href', 'hreflang', 'inputmode', 'integrity', 'ismap', 'loop', 'media', 'method', 'novalidate', 'pattern', 'playsinline', 'poster', 'preload', 'spellcheck', 'shape', 'sizes', 'src', 'style', 'type', 'usemap', ],
 	
 	CUSTOM_ELEMENT_HANDLING: {
-		tagNameCheck: (tagName) => tagName, // allow all tags with custom element format "xxx-yyy"
+		tagNameCheck: (tagName: string) => tagName, // allow all tags with custom element format "xxx-yyy"
 		attributeNameCheck: null, // default / standard attribute allow-list is used
 		allowCustomizedBuiltInElements: true, // customized built-ins are allowed
 	},
@@ -1536,7 +1542,7 @@ const hrModeConfig = {
 	//ADD_URI_SAFE_ATTR: ['my-attr']
 	
 	CUSTOM_ELEMENT_HANDLING: {
-		tagNameCheck: (tagName) => tagName, // allow all tags with custom element format "xxx-yyy"
+		tagNameCheck: (tagName: string) => tagName, // allow all tags with custom element format "xxx-yyy"
 		attributeNameCheck: null, // default / standard attribute allow-list is used
 		allowCustomizedBuiltInElements: true, // customized built-ins are allowed
 	},
