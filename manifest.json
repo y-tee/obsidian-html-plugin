@@ -1,6 +1,6 @@
 {
-	"id": "obsidian-html-plugin",
-	"name": "HTML Reader",
+	"id": "html-reader-ytee",
+	"name": "HTML Reader (ytee)",
 	"version": "1.0.21",
 	"minAppVersion": "0.15.3",
 	"description": "This is a HTML file reader plugin. Can open document with \".html\" and \".htm\" file extensions.",
