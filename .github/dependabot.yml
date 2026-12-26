@@ -6,6 +6,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7 # wait a week before proposing a brand-new release
+    # Major updates are done by hand, not by Dependabot.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
   - package-ecosystem: github-actions
     directory: /
     schedule:
