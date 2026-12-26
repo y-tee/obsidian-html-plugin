@@ -18,13 +18,14 @@
 	"license": "MIT",
 	"devDependencies": {
 		"@types/node": "^26.6.12",
-		"@typescript-eslint/eslint-plugin": "5.29.0",
-		"@typescript-eslint/parser": "5.29.0",
+		"@typescript-eslint/eslint-plugin": "8.76.0",
+		"@typescript-eslint/parser": "8.76.0",
 		"builtin-modules": "5.5.0",
 		"esbuild": "^0.25.11",
+		"eslint": "8.57.1",
 		"obsidian": "latest",
 		"tslib": "2.4.0",
-		"typescript": "7.1.2"
+		"typescript": "6.0.3"
 	},
 	"dependencies": {
 		"@zip.js/zip.js": "^2.6.52",
