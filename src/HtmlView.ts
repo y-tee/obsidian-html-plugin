@@ -399,13 +399,18 @@ const NO_SCRIPT_CSP_META = `<meta http-equiv="Content-Security-Policy" content="
 const URL_ATTRS = [ 'href', 'xlink:href', 'src', 'action', 'data' ];
 const SVG_ANIMATION_VALUE_ATTRS = [ 'values', 'from', 'to', 'by' ];
 
-function isScriptUrlAttribute( name: string, value: string ): boolean {
+// data: URLs are fine for images, fonts and styles, but not where they open a new document
+const DOCUMENT_URL_TAGS = [ 'a', 'area', 'form', 'frame', 'embed', 'object' ];
+
+function isScriptUrlAttribute( tagName: string, name: string, value: string ): boolean {
 	// browsers ignore control characters and whitespace in front of and inside the scheme
 	const url = Array.from( value ).filter( ch => ch > ' ' ).join( '' ).toLowerCase();
 	if( URL_ATTRS.includes(name) )
-		return url.startsWith( 'javascript:' );
+		return url.startsWith( 'javascript:' ) || url.startsWith( 'vbscript:' )
+			|| ( url.startsWith('data:') && DOCUMENT_URL_TAGS.includes(tagName) );
 	// <animate> and <set> can write any of their values into an href
-	return SVG_ANIMATION_VALUE_ATTRS.includes(name) && url.includes( 'javascript:' );
+	return SVG_ANIMATION_VALUE_ATTRS.includes(name)
+		&& [ 'javascript:', 'vbscript:', 'data:' ].some( scheme => url.includes(scheme) );
 }
 
 // for Balance Mode HtmlPluginOpMode.Balance
@@ -426,7 +431,7 @@ async function sanitizeAndApplyPatches( doc: HTMLDocument ): Promise<void> {
 
 			// HTML anchors and iframes get their own handling below
 			if( allowed && !(elm instanceof HTMLAnchorElement) && !(elm instanceof HTMLIFrameElement)
-				&& isScriptUrlAttribute( lowerName, attr.value ) )
+				&& isScriptUrlAttribute( elm.tagName.toLowerCase(), lowerName, attr.value ) )
 				allowed = false;
 				
 			if( !allowed && !illSet.has(attr.name) )
