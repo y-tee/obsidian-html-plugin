@@ -435,7 +435,7 @@ async function sanitizeAndApplyPatches( doc: HTMLDocument ): Promise<void> {
 
 			// HTML anchors and iframes get their own handling below
 			if( allowed && !(elm instanceof HTMLAnchorElement) && !(elm instanceof HTMLIFrameElement)
-				&& isScriptUrlAttribute( elm.tagName.toLowerCase(), lowerName, attr.value ) )
+				&& isScriptUrlAttribute( elm instanceof HTMLFormElement ? 'form' : elm.tagName.toLowerCase(), lowerName, attr.value ) )
 				allowed = false;
 				
 			if( !allowed && !illSet.has(attr.name) )
