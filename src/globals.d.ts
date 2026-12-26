@@ -25,7 +25,8 @@ declare module 'mark.js' {
 	}
 }
 
-// used by single-filez-core
+// used by single-filez-core; only `var` makes it a property of globalThis
+// eslint-disable-next-line no-var
 declare var zip: typeof import('@zip.js/zip.js');
 
 declare const app: import('obsidian').App;
