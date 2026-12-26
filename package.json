@@ -32,5 +32,10 @@
 		"mhtml-to-html": "^2.0.1",
 		"number-precision": "^1.6.0",
 		"single-filez-core": "^1.0.26"
+	},
+	"overrides": {
+		"mhtml-to-html": {
+			"glob": "^14.0.9"
+		}
 	}
 }

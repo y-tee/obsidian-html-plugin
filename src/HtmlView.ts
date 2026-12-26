@@ -109,8 +109,8 @@ export class HtmlView extends FileView {
 					purifier.addHook( 'afterSanitizeAttributes' , ohpAfterSanitizeAttributes ); // disable some elements to avoid XSS attacks
 					const cleanHtmlHR = purifier.sanitize( injectBaseHrefToHtml(htmlStr, baseHref), hrModeConfig );
 					// iframe.sandbox = "allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-top-navigation-by-user-activation";
-					iframe.csp = "default-src 'none'; script-src 'none'; object-src 'none'; frame-src https: http: mediastream: blob:; font-src 'self' data:; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self' data:; "; 
-					iframe.srcdoc = NO_SCRIPT_CSP_META + cleanHtmlHR;
+					iframe.csp = HIGH_RESTRICTED_CSP;
+					iframe.srcdoc = HIGH_RESTRICTED_CSP_META + cleanHtmlHR;
 					break;
 									
 				case HtmlPluginOpMode.Text:
@@ -395,6 +395,10 @@ function ohpAfterSanitizeAttributes( node ) {
 // A <meta> policy works in every engine. It goes in front of the document, where the
 // HTML parser puts it first in <head>, before any content of the opened file.
 const NO_SCRIPT_CSP_META = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
+
+// High Restricted mode needs its whole policy in the page, not only the script part.
+const HIGH_RESTRICTED_CSP = "default-src 'none'; script-src 'none'; object-src 'none'; frame-src https: http: mediastream: blob:; font-src 'self' data:; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self' data:; ";
+const HIGH_RESTRICTED_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${HIGH_RESTRICTED_CSP}">`;
 
 const URL_ATTRS = [ 'href', 'xlink:href', 'src', 'action', 'data' ];
 const SVG_ANIMATION_VALUE_ATTRS = [ 'values', 'from', 'to', 'by' ];
