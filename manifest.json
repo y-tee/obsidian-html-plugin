@@ -1,7 +1,7 @@
 {
 	"id": "html-reader-ytee",
 	"name": "HTML Reader (ytee)",
-	"version": "1.0.21",
+	"version": "1.0.22",
 	"minAppVersion": "0.15.3",
 	"description": "This is a HTML file reader plugin. Can open document with \".html\" and \".htm\" file extensions.",
 	"author": "Nuthrash",
