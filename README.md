@@ -33,7 +33,7 @@ This is a plugin for Obsidian (https://obsidian.md). Can open document with `.ht
 
 1. Copy the `main.js` and `manifest.json` files from [Releases list](https://github.com/y-tee/obsidian-html-plugin/releases) to your vault `<path>/<to>/<vaultFolder>/.obsidian/plugins/html-reader-ytee/`.
 2. Relaunch Obsidian.
-3. Head to ⚙"Settings" ⇨ "Community plugins" options page, make sure "Restricted mode" is turned off and enable this plugin "**HTML Reader**" from the "Installed plugins" list of "Community plugins" options page.
+3. Head to ⚙"Settings" ⇨ "Community plugins" options page, make sure "Restricted mode" is turned off and enable this plugin "**HTML Reader (ytee)**" from the "Installed plugins" list of "Community plugins" options page.
 
 ## HTML Reader Settings
 
