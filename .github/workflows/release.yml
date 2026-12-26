@@ -1,0 +1,55 @@
+# To release: on a clean, up-to-date master, run `npm version patch`, then `git push --follow-tags`.
+# npm updates the version files, commits them and tags that commit, e.g. 1.2.3 (no "v").
+# Pushing the tag builds the plugin and publishes the GitHub release.
+name: Release
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check that the tag matches the version files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node <<'EOF'
+          const { readFileSync } = require("fs");
+          const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+          const tag = process.env.TAG;
+          const errors = [];
+          for (const file of ["manifest.json", "package.json"]) {
+            const { version } = read(file);
+            if (version !== tag) errors.push(`${file} has version "${version}", but the tag is "${tag}"`);
+          }
+          if (!Object.hasOwn(read("versions.json"), tag)) errors.push(`versions.json has no entry for "${tag}"`);
+          for (const error of errors) console.log(`::error::${error}`);
+          process.exit(errors.length ? 1 : 0);
+          EOF
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      # Fails if a release for this tag already exists; nothing is overwritten.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" main.js manifest.json --verify-tag --title "$TAG" --generate-notes
